@@ -1,4 +1,8 @@
-mod task;
+pub mod task;
+pub mod executor;
+
+pub use executor::{block_on, Executor};
+pub use task::Task;
 
 pub fn add(left: u64, right: u64) -> u64 {
     left + right

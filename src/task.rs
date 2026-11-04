@@ -22,4 +22,21 @@ impl<T> Task<T> {
             executor,
         })
     }
+
+    pub fn poll(self: &Arc<Self>) -> Poll<T> {
+        let waker = Waker::from(self.clone());
+        let mut cx = Context::from_waker(&waker);
+
+        let mut future = self.future.lock().unwrap();
+        future.as_mut().poll(&mut cx)
+    }
+}
+
+impl<T> Wake for Task<T> {
+    fn wake(self: Arc<Self>) {
+        self.executor.schedule(self.clone());
+    }
+    fn wake_by_ref(self: &Arc<Self>) {
+        self.executor.schedule(self.clone());
+    }
 }
