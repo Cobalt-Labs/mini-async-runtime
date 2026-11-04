@@ -23,12 +23,12 @@ impl<T> Task<T> {
         })
     }
 
-    pub fn poll(self: &Arc<Self>) -> Poll<T> {
+    pub fn poll<'a>(self: &'a Arc<Self>) -> &'a Poll<T> {
         let waker = Waker::from(self.clone());
         let mut cx = Context::from_waker(&waker);
 
         let mut future = self.future.lock().unwrap();
-        future.as_mut().poll(&mut cx)
+        &future.as_mut().poll(&mut cx)
     }
 }
 
