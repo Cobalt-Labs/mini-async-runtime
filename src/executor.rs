@@ -1,26 +1,27 @@
 use crate::Task;
 use std::{
-    future::Future,
     collections::VecDeque,
+    future::Future,
     // pin::Pin,
     sync::{
-        Arc, Mutex,
+        Arc,
+        Mutex,
         // atomic::{AtomicBool, Ordering},
     },
     task::{Context, Poll, Wake, Waker},
     thread::{self, Thread},
 };
 
+pub trait Runnable: Send + Sync {
+    fn run(self: Arc<Self>);
+}
+
 pub struct Executor {
     ready_queue: Mutex<VecDeque<Arc<dyn Runnable>>>,
 }
-pub struct ThreadWaker {
-    thread: Thread,
-    // woken: AtomicBool,
-}
-
-pub trait Runnable: Send + Sync {
-    fn run(self: Arc<Self>);
+#[derive(Debug, Default)]
+pub struct RunReport {
+    pub polls: usize,
 }
 
 impl Executor {
@@ -31,28 +32,60 @@ impl Executor {
     }
 
     pub fn schedule(&self, task: Arc<dyn Runnable>) {
-        self.ready_queue.lock().unwrap().push_back(task);
+        // self.ready_queue.lock().unwrap().push_back(task);
+        let mut queue = self.ready_queue.lock().unwrap_or_else(|e| e.into_inner());
+
+        queue.push_back(task);
     }
 
-    pub fn run(&self) -> usize {
-        let mut count = 0;
+    pub fn spawn<F, T>(self: &Arc<Self>, future: F) -> Arc<Task<T>>
+    where
+        F: Future<Output = T> + Send + 'static,
+        T: Send + 'static,
+    {
+        let task = Task::new(future, self.clone());
+        self.schedule(task.clone());
+        task
+    }
+
+    pub fn run(&self) -> RunReport {
+        let mut report = RunReport::default();
         loop {
             let task = {
-                let mut q = self.ready_queue.lock().unwrap();
+                let mut q = self.ready_queue.lock().unwrap_or_else(|e| e.into_inner());
                 q.pop_front()
             };
             match task {
                 Some(task) => {
-                    count += 1;
-                    let _ = task.run();
+                    task.run();
+                    report.polls += 1;
                 }
                 None => break,
             }
         }
-        count
+        report
+    }
+
+    pub fn pending_tasks(&self) -> usize {
+        self.ready_queue
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .len()
     }
 }
 
+pub fn spawn<F, T>(executor: &Arc<Executor>, future: F) -> Arc<Task<T>>
+where
+    F: Future<Output = T> + Send + 'static,
+    T: Send + 'static,
+{
+    executor.spawn(future)
+}
+
+pub struct ThreadWaker {
+    thread: Thread,
+    // woken: AtomicBool,
+}
 impl Wake for ThreadWaker {
     fn wake(self: Arc<Self>) {
         self.thread.unpark();
@@ -83,12 +116,4 @@ pub fn block_on<F: Future>(future: F) -> F::Output {
             Poll::Pending => thread::park(),
         }
     }
-}
-
-pub fn spawn<F>(executor: &Arc<Executor>, future: F) 
-where 
-    F: Future<Output = ()> + Send + 'static,
-{
-    let task = Task::new(future, executor.clone());
-    executor.schedule(task);
 }
