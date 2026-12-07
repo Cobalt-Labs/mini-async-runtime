@@ -2,6 +2,13 @@
 name = "async_runtime"
 version = "0.1.0"
 edition = "2024"
+description = "A lightweight, zero-dependency single-threaded async runtime in Rust."
+license = "MIT OR Apache-2.0"
+readme = "README.md"
+keywords = ["async", "runtime", "executor", "futures"]
+categories = ["asynchronous", "concurrency"]
+
+[workspace]
 
 [dependencies]
 
