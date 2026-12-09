@@ -1,4 +1,7 @@
-use crate::task::{JoinHandler, Task};
+use crate::{
+    lock_unpoisoned,
+    task::{JoinHandler, Task},
+};
 use std::{
     collections::VecDeque,
     future::Future,
@@ -28,18 +31,16 @@ pub struct RunReport {
 impl Executor {
     /// Creates a new [`Executor`] wrapped in an [`Arc`].
     pub fn new() -> Arc<Self> {
-        Arc::new(Self {
-            ready_queue: Mutex::new(VecDeque::new()),
-        })
+        Arc::new(Self::default())
+    }
+
+    fn next_task(&self) -> Option<Arc<dyn Runnable>> {
+        lock_unpoisoned(&self.ready_queue).pop_front()
     }
 
     /// Pushes a runnable task onto the back of the ready queue.
     pub fn schedule(&self, task: Arc<dyn Runnable>) {
-        let mut queue = self
-            .ready_queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        queue.push_back(task);
+        lock_unpoisoned(&self.ready_queue).push_back(task);
     }
 
     /// Spawns a future onto the executor and returns a [`JoinHandler`] for its result.
@@ -56,31 +57,16 @@ impl Executor {
     /// Drains and polls all ready tasks until the ready queue is empty.
     pub fn run(&self) -> RunReport {
         let mut report = RunReport::default();
-        loop {
-            let task = {
-                let mut q = self
-                    .ready_queue
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner());
-                q.pop_front()
-            };
-            match task {
-                Some(task) => {
-                    task.run();
-                    report.polls += 1;
-                }
-                None => break,
-            }
+        while let Some(task) = self.next_task() {
+            task.run();
+            report.polls += 1;
         }
         report
     }
 
     /// Returns the number of tasks currently waiting in the ready queue.
     pub fn pending_tasks(&self) -> usize {
-        self.ready_queue
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .len()
+        lock_unpoisoned(&self.ready_queue).len()
     }
 }
 
