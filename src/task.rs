@@ -1,4 +1,7 @@
-use crate::executor::{Executor, Runnable};
+use crate::{
+    executor::{Executor, Runnable},
+    lock_unpoisoned,
+};
 use std::{
     any::Any,
     error::Error,
@@ -54,7 +57,9 @@ impl JoinError {
     pub fn into_panic(self) -> Box<dyn Any + Send + 'static> {
         match self.kind {
             JoinErrorKind::Panicked(payload) => payload,
-            JoinErrorKind::Cancelled => panic!("JoinError represents a cancelled task, not a panic"),
+            JoinErrorKind::Cancelled => {
+                panic!("JoinError represents a cancelled task, not a panic")
+            }
         }
     }
 
@@ -117,10 +122,7 @@ impl<T: Send + 'static> Task<T> {
 
     fn complete(&self, result: Result<T, JoinError>) {
         let waker = {
-            let mut state = self
-                .join_state
-                .lock()
-                .unwrap_or_else(|e| e.into_inner());
+            let mut state = lock_unpoisoned(&self.join_state);
             if let JoinState::Pending { ref mut waker } = *state {
                 let w = waker.take();
                 *state = JoinState::Completed(result);
@@ -138,9 +140,7 @@ impl<T: Send + 'static> Task<T> {
     /// Polls the underlying future once, updating its completion state if ready, panicked, or aborted.
     pub fn poll(self: &Arc<Self>) {
         if self.aborted.load(Ordering::Acquire) {
-            let mut future = self.future.lock().unwrap_or_else(|e| e.into_inner());
-            *future = None;
-            drop(future);
+            *lock_unpoisoned(&self.future) = None;
             self.complete(Err(JoinError::cancelled()));
             return;
         }
@@ -148,7 +148,7 @@ impl<T: Send + 'static> Task<T> {
         let waker = Waker::from(self.clone());
         let mut cx = Context::from_waker(&waker);
 
-        let mut future_guard = self.future.lock().unwrap_or_else(|e| e.into_inner());
+        let mut future_guard = lock_unpoisoned(&self.future);
         let Some(future) = future_guard.as_mut() else {
             return;
         };
@@ -214,11 +214,7 @@ impl<T: Send + 'static> JoinHandler<T> {
 
     /// Returns `true` if the task has finished executing (completed, panicked, or cancelled).
     pub fn is_finished(&self) -> bool {
-        let state = self
-            .task
-            .join_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let state = lock_unpoisoned(&self.task.join_state);
         !matches!(*state, JoinState::Pending { .. })
     }
 }
@@ -227,11 +223,7 @@ impl<T: Send + 'static> Future for JoinHandler<T> {
     type Output = Result<T, JoinError>;
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let mut state = self
-            .task
-            .join_state
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
+        let mut state = lock_unpoisoned(&self.task.join_state);
 
         match *state {
             JoinState::Pending { ref mut waker } => {
