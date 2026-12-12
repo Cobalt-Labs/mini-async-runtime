@@ -3,5 +3,5 @@
 version = 4
 
 [[package]]
-name = "async_runtime"
+name = "cobalt-rt"
 version = "0.1.0"

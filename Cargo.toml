@@ -1,13 +1,16 @@
 [package]
-name = "async_runtime"
+name = "cobalt-rt"
 version = "0.1.0"
 edition = "2024"
 rust-version = "1.85"
 description = "A lightweight, zero-dependency single-threaded async runtime in Rust."
 license = "MIT OR Apache-2.0"
+repository = "https://github.com/Cobalt-Labs/mini-async-rt"
+homepage = "https://github.com/Cobalt-Labs/mini-async-rt"
 readme = "README.md"
 keywords = ["async", "runtime", "executor", "futures"]
 categories = ["asynchronous", "concurrency"]
+exclude = [".gitignore"]
 
 [workspace]
 
