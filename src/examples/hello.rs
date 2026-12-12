@@ -4,7 +4,7 @@ use std::{
     pin::Pin,
     sync::{
         Arc, Mutex,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, Ordering},
     },
     task::{Context, Poll, Waker},
     thread,
@@ -34,20 +34,20 @@ struct Delay {
 }
 
 struct DelayState {
-    fired: AtomicUsize,
+    fired: AtomicBool,
     waker: Mutex<Option<Waker>>,
 }
 
 impl Delay {
     fn new(ms: u64) -> Self {
         let state = Arc::new(DelayState {
-            fired: AtomicUsize::new(0),
+            fired: AtomicBool::new(false),
             waker: Mutex::new(None),
         });
         let worker_state = Arc::clone(&state);
         thread::spawn(move || {
             thread::sleep(Duration::from_millis(ms));
-            worker_state.fired.store(1, Ordering::Release);
+            worker_state.fired.store(true, Ordering::Release);
             if let Some(waker) = worker_state.waker.lock().unwrap().take() {
                 waker.wake();
             }
@@ -60,7 +60,7 @@ impl Future for Delay {
     type Output = ();
 
     fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<()> {
-        if self.state.fired.load(Ordering::Acquire) == 1 {
+        if self.state.fired.load(Ordering::Acquire) {
             Poll::Ready(())
         } else {
             *self.state.waker.lock().unwrap() = Some(cx.waker().clone());
