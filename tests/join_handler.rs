@@ -1,4 +1,4 @@
-use async_runtime::{Executor, block_on};
+use async_runtime::{Executor, JoinHandler, block_on};
 use std::{
     future::Future,
     pin::Pin,
@@ -11,6 +11,12 @@ use std::{
 
 struct YieldOnce {
     yielded: bool,
+}
+
+impl YieldOnce {
+    fn new() -> Self {
+        Self { yielded: false }
+    }
 }
 
 impl Future for YieldOnce {
@@ -35,16 +41,21 @@ impl Drop for DropFlag {
     }
 }
 
+fn run_to_completion<T: Send + 'static>(executor: &Executor, handle: &JoinHandler<T>) {
+    executor.run();
+    assert!(handle.is_finished());
+}
+
 #[test]
 fn join_handler_returns_task_output() {
     let executor = Executor::new();
     let h1 = executor.spawn(async {
-        YieldOnce { yielded: false }.await;
+        YieldOnce::new().await;
         42usize
     });
     let h2 = executor.spawn(async move { h1.await.unwrap() + 8 });
 
-    executor.run();
+    run_to_completion(&executor, &h2);
     assert_eq!(block_on(h2).unwrap(), 50);
 }
 
@@ -54,8 +65,7 @@ fn join_handler_already_finished() {
     let handle = executor.spawn(async { String::from("ready") });
 
     assert!(!handle.is_finished());
-    executor.run();
-    assert!(handle.is_finished());
+    run_to_completion(&executor, &handle);
     assert_eq!(block_on(handle).unwrap(), "ready");
 }
 
@@ -63,7 +73,7 @@ fn join_handler_already_finished() {
 fn dropping_join_handler_detaches_task() {
     let executor = Executor::new();
     let ran = Arc::new(AtomicBool::new(false));
-    let ran_clone = ran.clone();
+    let ran_clone = Arc::clone(&ran);
 
     let handle = executor.spawn(async move {
         ran_clone.store(true, Ordering::SeqCst);
@@ -78,19 +88,18 @@ fn dropping_join_handler_detaches_task() {
 fn abort_cancels_task_and_drops_future() {
     let executor = Executor::new();
     let dropped = Arc::new(AtomicBool::new(false));
-    let flag = DropFlag(dropped.clone());
+    let flag = DropFlag(Arc::clone(&dropped));
 
     let handle = executor.spawn(async move {
         let _guard = flag;
-        YieldOnce { yielded: false }.await;
+        YieldOnce::new().await;
         123
     });
 
     handle.abort();
-    executor.run();
+    run_to_completion(&executor, &handle);
 
     assert!(dropped.load(Ordering::SeqCst));
-    assert!(handle.is_finished());
     let err = block_on(handle).unwrap_err();
     assert!(err.is_cancelled());
     assert!(!err.is_panic());
@@ -103,8 +112,7 @@ fn panic_in_task_surfaces_as_join_error() {
         panic!("boom");
     });
 
-    executor.run();
-    assert!(handle.is_finished());
+    run_to_completion(&executor, &handle);
 
     let err = block_on(handle).unwrap_err();
     assert!(err.is_panic());
