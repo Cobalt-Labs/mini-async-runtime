@@ -2,11 +2,18 @@ use async_runtime::{Executor, block_on};
 use std::{
     future::Future,
     pin::Pin,
+    sync::Arc,
     task::{Context, Poll},
 };
 
 struct YieldNTimes {
     remaining: usize,
+}
+
+impl YieldNTimes {
+    fn new(remaining: usize) -> Self {
+        Self { remaining }
+    }
 }
 
 impl Future for YieldNTimes {
@@ -23,17 +30,7 @@ impl Future for YieldNTimes {
     }
 }
 
-fn main() {
-    println!("Starting custom async runtime...\n");
-    block_on(async {
-        println!("[block_on] Hello from block_on!");
-        YieldNTimes { remaining: 2 }.await;
-        println!("[block_on] Future completed!");
-    });
-    println!();
-
-    let executor = Executor::new();
-
+fn schedule_demo_tasks(executor: &Arc<Executor>) {
     let h1 = executor.spawn(async {
         println!("[Task 1] Hello from async task!");
     });
@@ -54,7 +51,7 @@ fn main() {
 
     let h4 = executor.spawn(async {
         println!("[Task 4] Started");
-        YieldNTimes { remaining: 3 }.await;
+        YieldNTimes::new(3).await;
         println!("[Task 4] Resumed after yielding!");
         "done"
     });
@@ -66,6 +63,19 @@ fn main() {
         let status = h4.await.unwrap();
         println!("[Aggregator] sum={sum}, msg={msg:?}, status={status}");
     });
+}
+
+fn main() {
+    println!("Starting custom async runtime...\n");
+    block_on(async {
+        println!("[block_on] Hello from block_on!");
+        YieldNTimes::new(2).await;
+        println!("[block_on] Future completed!");
+    });
+    println!();
+
+    let executor = Executor::new();
+    schedule_demo_tasks(&executor);
 
     println!("\nAll tasks scheduled.");
     println!("Initial queue size: {}\n", executor.pending_tasks());
