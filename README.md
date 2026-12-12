@@ -2,6 +2,12 @@
 
 A lightweight, zero-dependency, single-threaded async runtime written in Rust.
 
+## Features
+
+- Single-threaded FIFO `Executor` with `spawn`, `run`, and `RunReport`
+- `block_on` driver with thread parking
+- `JoinHandler<T>` with awaitable outputs, panic propagation via `JoinError`, and `abort()`
+
 ## Usage
 
 ```rust
@@ -9,7 +15,6 @@ use async_runtime::{Executor, block_on};
 
 fn main() {
     let executor = Executor::new();
-
     let handle = executor.spawn(async { 21 + 21 });
 
     executor.spawn(async move {
