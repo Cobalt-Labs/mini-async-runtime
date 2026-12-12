@@ -1,4 +1,4 @@
-use async_runtime::{Executor, block_on};
+use cobalt_rt::{Executor, block_on};
 use std::{
     future::Future,
     pin::Pin,
